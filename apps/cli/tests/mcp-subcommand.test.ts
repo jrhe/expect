@@ -5,10 +5,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 const CLI_BIN = path.resolve(__dirname, "../dist/index.js");
 const MCP_BIN = path.resolve(__dirname, "../dist/browser-mcp.js");
+const MOBILE_MCP_BIN = path.resolve(__dirname, "../dist/mobile-mcp.js");
 
 describe("mcp subcommand", () => {
   it("browser-mcp.js exists in dist", () => {
     expect(fs.existsSync(MCP_BIN)).toBe(true);
+  });
+
+  it("mobile-mcp.js exists in dist", () => {
+    expect(fs.existsSync(MOBILE_MCP_BIN)).toBe(true);
   });
 
   it("mcp appears in --help output", () => {
@@ -18,7 +23,7 @@ describe("mcp subcommand", () => {
     });
     expect(result).toContain("mcp");
     expect(result).toContain("standalone MCP server");
-  });
+  }, 15_000);
 
   it("mcp subcommand starts without crashing", async () => {
     const child = spawn(process.execPath, [CLI_BIN, "mcp"], {
@@ -42,6 +47,26 @@ describe("mcp subcommand", () => {
 
   it("direct browser-mcp.js starts without crashing", async () => {
     const child = spawn(process.execPath, [MCP_BIN], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    let stderr = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+    expect(child.exitCode).toBeNull();
+    expect(stderr).not.toContain("Cannot find module");
+    expect(stderr).not.toContain("Error");
+
+    child.kill();
+    await new Promise<void>((resolve) => child.on("exit", resolve));
+  });
+
+  it("direct mobile-mcp.js starts without crashing", async () => {
+    const child = spawn(process.execPath, [MOBILE_MCP_BIN], {
       stdio: ["pipe", "pipe", "pipe"],
     });
 

@@ -34,7 +34,19 @@ Yes. Use `--ci` or the `add github-action` command to set up a workflow that tes
 
 #### 5. Does it support mobile testing?
 
-Coming soon.
+Early native Android emulator support is available for APKs. Start an emulator first, run `expect mobile doctor` to validate Appium/Android setup, then run `expect tui --platform android --app ./app-debug.apk -m "test login flow" -y`.
+
+For repo development, the native Android integration test is opt-in:
+
+```bash
+EXPECT_ANDROID_INTEGRATION=1 EXPECT_ANDROID_APK=./app-debug.apk EXPECT_ANDROID_DEVICE_ID=emulator-5554 pnpm --filter @expect/mobile test -- android-emulator.integration.test.ts
+```
+
+For repo development, the native Android integration test is opt-in:
+
+```bash
+EXPECT_ANDROID_INTEGRATION=1 EXPECT_ANDROID_APK=./app-debug.apk EXPECT_ANDROID_DEVICE_ID=emulator-5554 pnpm --filter @expect/mobile test -- android-emulator.integration.test.ts
+```
 
 #### 6. Is there a hosted or enterprise version?
 
@@ -57,6 +69,11 @@ Coming soon. Email [aiden@million.dev](mailto:aiden@million.dev) if you have que
 | `--ci`                        | Force CI mode: headless, no cookies, auto-yes, 30-min timeout                          | -           |
 | `--timeout <ms>`              | Execution timeout in milliseconds                                                      | -           |
 | `--output <format>`           | Output format: `text` or `json`                                                        | `text`      |
+| `--platform <platform>`       | Runtime platform for native mobile testing (`android`)                                 | -           |
+| `--app <apk-path>`            | Android APK path for native mobile testing                                             | -           |
+| `--device-id <adb-serial>`    | adb device serial for native mobile testing                                            | auto-select |
+| `--appium-url <url>`          | Existing Appium server URL                                                             | auto-start  |
+| `--no-reset`                  | Preserve Android app state between native mobile runs                                  | -           |
 | `--verbose`                   | Enable verbose logging                                                                 | -           |
 | `-v, --version`               | Print version                                                                          | -           |
 | `-h, --help`                  | Display help                                                                           | -           |

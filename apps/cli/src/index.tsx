@@ -1,6 +1,7 @@
 import { Effect, Option } from "effect";
 import { Command } from "commander";
-import { ChangesFor } from "@expect/supervisor";
+import { ChangesFor, type ExecuteOptions } from "@expect/supervisor";
+import { runAndroidDoctor } from "@expect/mobile/android";
 import { runHeadless } from "./utils/run-test";
 import { runInit } from "./commands/init";
 import { runAddGithubAction } from "./commands/add-github-action";
@@ -48,6 +49,8 @@ const lazyBrowserMode = (() => {
 
 const DEFAULT_INSTRUCTION =
   "Test all changes from main in the browser and verify they work correctly.";
+const DEFAULT_MOBILE_INSTRUCTION =
+  "Test all changes from main on the Android app and verify they work correctly.";
 
 type Target = "unstaged" | "branch" | "changes";
 
@@ -70,6 +73,11 @@ interface CommanderOpts {
   timeout?: number;
   output?: OutputFormat;
   url?: string[];
+  platform?: string;
+  app?: string;
+  deviceId?: string;
+  appiumUrl?: string;
+  reset?: boolean;
 }
 
 // HACK: when adding or changing options/commands below, update the Options and Commands tables in README.md
@@ -89,6 +97,7 @@ Examples:
   $ expect update                                       update to the latest CLI release
   $ expect tui --no-cookies -m "test" -y                skip system browser cookie extraction
   $ expect tui -u http://localhost:3000 -m "test" -y    specify dev server URL directly
+  $ expect tui --platform android --app ./app-debug.apk -m "test login flow" -y
   $ expect watch -m "test the login flow"               watch mode`,
   );
 
@@ -100,8 +109,37 @@ const resolveBrowserMode = async (opts: CommanderOpts) => {
   return (await lazyBrowserMode()) ?? "headed";
 };
 
+const hasMobileOptions = (opts: CommanderOpts): boolean =>
+  Boolean(opts.platform || opts.app || opts.deviceId || opts.appiumUrl || opts.reset === false);
+
+const resolveMobileTarget = (
+  opts: CommanderOpts,
+  command: Command,
+): ExecuteOptions["mobileTarget"] => {
+  if (!hasMobileOptions(opts)) return undefined;
+
+  const platform = opts.platform ?? "android";
+  if (platform !== "android") {
+    command.error(`Unsupported platform: ${platform}. V1 supports android.`);
+  }
+
+  const app = opts.app;
+  if (!app) {
+    command.error("--app <apk-path> is required when --platform android is used.");
+  }
+
+  return {
+    platform: "android",
+    app,
+    deviceId: opts.deviceId,
+    appiumUrl: opts.appiumUrl,
+    noReset: opts.reset === false,
+  };
+};
+
 const seedStores = async (opts: CommanderOpts, changesFor: ChangesFor) => {
   const browserMode = await resolveBrowserMode(opts);
+  const mobileTarget = resolveMobileTarget(opts, program);
   usePreferencesStore.setState({
     verbose: opts.verbose ?? false,
     browserMode,
@@ -110,9 +148,14 @@ const seedStores = async (opts: CommanderOpts, changesFor: ChangesFor) => {
     cdpUrl: opts.cdp,
   });
 
-  if (opts.message) {
+  if (opts.message || mobileTarget) {
     useNavigationStore.setState({
-      screen: Screen.Testing({ changesFor, instruction: opts.message, baseUrls: opts.url }),
+      screen: Screen.Testing({
+        changesFor,
+        instruction: opts.message ?? DEFAULT_MOBILE_INSTRUCTION,
+        baseUrls: opts.url,
+        mobileTarget,
+      }),
     });
   } else {
     useNavigationStore.setState({ screen: Screen.Main() });
@@ -133,9 +176,10 @@ const runHeadlessForTarget = async (target: Target, opts: CommanderOpts) => {
 
   const { changesFor } = await resolveChangesFor(target);
   const browserMode = await resolveBrowserMode(opts);
+  const mobileTarget = resolveMobileTarget(opts, program);
   return runHeadless({
     changesFor,
-    instruction: opts.message ?? DEFAULT_INSTRUCTION,
+    instruction: opts.message ?? (mobileTarget ? DEFAULT_MOBILE_INSTRUCTION : DEFAULT_INSTRUCTION),
     agent: resolveAgentProvider(opts.agent),
     verbose: opts.verbose ?? false,
     headed: opts.browserMode ? browserMode !== "headless" : !ciMode,
@@ -144,6 +188,7 @@ const runHeadlessForTarget = async (target: Target, opts: CommanderOpts) => {
     timeoutMs,
     output: opts.output ?? "text",
     baseUrl: opts.url?.join(", "),
+    mobileTarget,
   });
 };
 
@@ -253,6 +298,22 @@ program
     const { execFileSync } = await import("node:child_process");
     const mcpBin = new URL("./browser-mcp.js", import.meta.url).pathname;
     execFileSync(process.execPath, [mcpBin], { stdio: "inherit" });
+  });
+
+const mobileCommand = program.command("mobile").description("native mobile device utilities");
+
+mobileCommand
+  .command("doctor")
+  .description("validate Android/Appium setup for native mobile runs")
+  .action(async () => {
+    const checks = await Effect.runPromise(runAndroidDoctor());
+    const hasFailure = checks.some((check) => !check.ok);
+    for (const check of checks) {
+      const line = `[${check.ok ? "ok" : "missing"}] ${check.name}: ${check.message}`;
+      if (check.ok) logger.success(line);
+      else logger.warn(line);
+    }
+    if (hasFailure) process.exitCode = 1;
   });
 
 program
@@ -410,6 +471,11 @@ const tuiCommand = program
   )
   .option("--output <format>", "output format: text (default) or json")
   .option("-u, --url <urls...>", "base URL(s) for the dev server (skips port picker)")
+  .option("--platform <platform>", "runtime platform: android")
+  .option("--app <apk-path>", "Android APK path for native mobile testing")
+  .option("--device-id <adb-serial>", "adb device serial for native mobile testing")
+  .option("--appium-url <url>", "existing Appium server URL")
+  .option("--no-reset", "preserve app state between native mobile runs")
   .action(async () => {
     const opts = tuiCommand.opts<CommanderOpts>();
 
@@ -418,12 +484,15 @@ const tuiCommand = program
     if (!TARGETS.includes(target)) {
       tuiCommand.error(`Unknown target: ${target}. Use ${TARGETS.join(", ")}.`);
     }
+    resolveMobileTarget(opts, tuiCommand);
 
     if (opts.ci || isRunningInAgent() || isHeadless()) return runHeadlessForTarget(target, opts);
 
     await promptSkillInstall();
 
-    const hasDirectOptions = Boolean(opts.message || opts.flow || opts.yes);
+    const hasDirectOptions = Boolean(
+      opts.message || opts.flow || opts.yes || hasMobileOptions(opts),
+    );
 
     if (hasDirectOptions) {
       await runInteractiveForTarget(target, opts);

@@ -22,7 +22,9 @@ import {
 import {
   buildExecutionPrompt,
   buildExecutionSystemPrompt,
+  buildMobileExecutionSystemPrompt,
   type DevServerHint,
+  type MobileExecutionTarget,
 } from "@expect/shared/prompts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Git } from "./git/git";
@@ -33,6 +35,13 @@ import {
   EXPECT_HEADED_ENV_NAME,
   EXPECT_PROFILE_ENV_NAME,
 } from "@expect/browser/mcp";
+import {
+  EXPECT_ANDROID_APP_ENV_NAME,
+  EXPECT_ANDROID_DEVICE_ID_ENV_NAME,
+  EXPECT_ANDROID_NO_RESET_ENV_NAME,
+  EXPECT_APPIUM_URL_ENV_NAME,
+  EXPECT_MOBILE_PLATFORM_ENV_NAME,
+} from "@expect/mobile/constants";
 import {
   ALL_STEPS_TERMINAL_GRACE_MS,
   EXECUTION_CONTEXT_FILE_LIMIT,
@@ -68,6 +77,7 @@ export interface ExecuteOptions {
   readonly onConfigOptions?: (configOptions: readonly AcpConfigOption[]) => void;
   readonly modelPreference?: { configId: string; value: string };
   readonly devServerHints?: readonly DevServerHint[];
+  readonly mobileTarget?: MobileExecutionTarget;
 }
 
 interface ExecutorAccumState {
@@ -133,7 +143,10 @@ export class Executor extends ServiceMap.Service<Executor>()("@supervisor/Execut
 
       const context = yield* gatherContext(options.changesFor);
 
-      const systemPrompt = buildExecutionSystemPrompt();
+      const isMobileRun = options.mobileTarget !== undefined;
+      const systemPrompt = isMobileRun
+        ? buildMobileExecutionSystemPrompt()
+        : buildExecutionSystemPrompt();
 
       const prompt = buildExecutionPrompt({
         userInstruction: options.instruction,
@@ -150,6 +163,7 @@ export class Executor extends ServiceMap.Service<Executor>()("@supervisor/Execut
         learnings: options.learnings,
         testCoverage: options.testCoverage,
         devServerHints: options.devServerHints,
+        mobileTarget: options.mobileTarget,
       });
 
       const planId = PlanId.makeUnsafe(crypto.randomUUID());
@@ -176,20 +190,41 @@ export class Executor extends ServiceMap.Service<Executor>()("@supervisor/Execut
       });
 
       const mcpEnv: Array<{ name: string; value: string }> = [];
-      if (options.cdpUrl) {
+      if (options.mobileTarget) {
+        mcpEnv.push({
+          name: EXPECT_MOBILE_PLATFORM_ENV_NAME,
+          value: options.mobileTarget.platform,
+        });
+        mcpEnv.push({ name: EXPECT_ANDROID_APP_ENV_NAME, value: options.mobileTarget.app });
+        mcpEnv.push({
+          name: EXPECT_ANDROID_NO_RESET_ENV_NAME,
+          value: options.mobileTarget.noReset ? "true" : "false",
+        });
+        if (options.mobileTarget.deviceId) {
+          mcpEnv.push({
+            name: EXPECT_ANDROID_DEVICE_ID_ENV_NAME,
+            value: options.mobileTarget.deviceId,
+          });
+        }
+        if (options.mobileTarget.appiumUrl) {
+          mcpEnv.push({ name: EXPECT_APPIUM_URL_ENV_NAME, value: options.mobileTarget.appiumUrl });
+        }
+      } else if (options.cdpUrl) {
         mcpEnv.push({ name: EXPECT_CDP_URL_ENV_NAME, value: options.cdpUrl });
       }
-      if (options.baseUrl) {
+      if (!options.mobileTarget && options.baseUrl) {
         mcpEnv.push({ name: EXPECT_BASE_URL_ENV_NAME, value: options.baseUrl });
       }
-      mcpEnv.push({
-        name: EXPECT_HEADED_ENV_NAME,
-        value: options.isHeadless ? "false" : "true",
-      });
-      if (options.profileName) {
+      if (!options.mobileTarget) {
+        mcpEnv.push({
+          name: EXPECT_HEADED_ENV_NAME,
+          value: options.isHeadless ? "false" : "true",
+        });
+      }
+      if (!options.mobileTarget && options.profileName) {
         mcpEnv.push({ name: EXPECT_PROFILE_ENV_NAME, value: options.profileName });
       }
-      if (options.cookieBrowserKeys.length > 0) {
+      if (!options.mobileTarget && options.cookieBrowserKeys.length > 0) {
         mcpEnv.push({
           name: EXPECT_COOKIE_BROWSERS_ENV_NAME,
           value: options.cookieBrowserKeys.join(","),
@@ -208,6 +243,7 @@ export class Executor extends ServiceMap.Service<Executor>()("@supervisor/Execut
         prompt,
         systemPrompt: Option.some(systemPrompt),
         mcpEnv,
+        mcpServerKind: options.mobileTarget ? "mobile" : "browser",
         modelPreference: options.modelPreference,
       });
 

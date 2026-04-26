@@ -35,6 +35,7 @@ import { useScrollableList } from "../../hooks/use-scrollable-list";
 import { useStdoutDimensions } from "../../hooks/use-stdout-dimensions";
 
 import type { DevServerHint } from "../../stores/use-navigation";
+import type { MobileExecutionTarget } from "@expect/shared/prompts";
 
 interface TestingScreenProps {
   changesFor: ChangesFor;
@@ -43,6 +44,7 @@ interface TestingScreenProps {
   cookieBrowserKeys?: readonly string[];
   baseUrls?: readonly string[];
   devServerHints?: readonly DevServerHint[];
+  mobileTarget?: MobileExecutionTarget;
 }
 
 interface ToolCallDisplay {
@@ -265,6 +267,7 @@ export const TestingScreen = ({
   cookieBrowserKeys = [],
   baseUrls,
   devServerHints,
+  mobileTarget,
 }: TestingScreenProps) => {
   const setScreen = useNavigationStore((state) => state.setScreen);
   const COLORS = useColors();
@@ -427,6 +430,7 @@ export const TestingScreen = ({
         savedFlow,
         baseUrl,
         devServerHints: devServerHints ? [...devServerHints] : undefined,
+        mobileTarget,
         modelPreference:
           modelPreferenceConfigId && modelPreferenceValue
             ? { configId: modelPreferenceConfigId, value: modelPreferenceValue }
@@ -457,6 +461,7 @@ export const TestingScreen = ({
     cookieBrowserKeys,
     baseUrls,
     devServerHints,
+    mobileTarget,
     modelPreferenceConfigId,
     modelPreferenceValue,
     setConfigOptions,

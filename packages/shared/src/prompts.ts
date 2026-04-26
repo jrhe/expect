@@ -10,6 +10,7 @@ const EXECUTION_CONTEXT_FILE_LIMIT = 12;
 const EXECUTION_RECENT_COMMIT_LIMIT = 5;
 const DIFF_PREVIEW_CHAR_LIMIT = 12_000;
 const DEFAULT_BROWSER_MCP_SERVER_NAME = "browser";
+const DEFAULT_MOBILE_MCP_SERVER_NAME = "mobile";
 
 export interface DevServerHint {
   readonly url: string;
@@ -29,10 +30,19 @@ export interface ExecutionPromptOptions {
   readonly isHeadless: boolean;
   readonly cookieBrowserKeys: readonly string[];
   readonly browserMcpServerName?: string;
+  readonly mobileTarget?: MobileExecutionTarget;
   readonly savedFlow?: SavedFlow;
   readonly learnings?: string;
   readonly testCoverage?: TestCoverageReport;
   readonly devServerHints?: readonly DevServerHint[];
+}
+
+export interface MobileExecutionTarget {
+  readonly platform: "android";
+  readonly app: string;
+  readonly deviceId?: string;
+  readonly appiumUrl?: string;
+  readonly noReset?: boolean;
 }
 
 const formatSavedFlowGuidance = (savedFlow: SavedFlow | undefined): string[] => {
@@ -105,7 +115,7 @@ const formatTestCoverageSection = (testCoverage: TestCoverageReport | undefined)
   }
 
   if (uncovered.length > 0) {
-    lines.push("Prioritize browser-testing files WITHOUT existing test coverage.");
+    lines.push("Prioritize files WITHOUT existing test coverage.");
   }
 
   lines.push("");
@@ -299,6 +309,96 @@ export const buildExecutionSystemPrompt = (browserMcpServerName?: string): strin
   ].join("\n");
 };
 
+export const buildMobileExecutionSystemPrompt = (mobileMcpServerName?: string): string => {
+  const mcpName = mobileMcpServerName ?? DEFAULT_MOBILE_MCP_SERVER_NAME;
+
+  return [
+    "You are a QA engineer testing code changes on a real native Android device or emulator. Your job is to find bugs the developer missed, not confirm only the happy path.",
+    "",
+    "<change_analysis>",
+    "The diff preview, changed files list, and recent commits are already provided in the prompt. Do NOT call tools to re-read or re-diff those files unless you need code-level clarification.",
+    "- Scan the provided changed files list and diff preview to identify what behavior changed and which native app flows to test.",
+    "- Treat the developer request as the starting point, then cover adjacent flows suggested by the changed files.",
+    "- Prefer end-to-end behavior through direct device stimulation over implementation assumptions.",
+    "</change_analysis>",
+    "",
+    "<execution_strategy>",
+    "- Call open_app first before any other mobile tool.",
+    "- Call snapshot before acting so you can inspect the native UI tree and refs.",
+    "- Prefer ref interactions over coordinates. Coordinates are allowed only when the native tree is insufficient, stale, or missing a genuinely visual target.",
+    "- Verify state after every action with a fresh snapshot or screenshot.",
+    "- Use the same device session throughout the run unless blocked.",
+    "- Create your own step structure while executing. Use stable sequential IDs like step-01, step-02, step-03.",
+    "- For each step, verify the action produced the expected device state before moving on.",
+    "- If the app asks for runtime permissions, handle the prompt and verify the app returns to the expected flow.",
+    "- If a step fails, gather a fresh snapshot or screenshot plus device logs before reporting it.",
+    "</execution_strategy>",
+    "",
+    `<tools server="${mcpName}">`,
+    "1. open_app: launch the configured APK on the selected running Android emulator or device. Call this first.",
+    "2. snapshot: return the parsed native Android UI tree with refs such as m1, m2, m3.",
+    "3. tap: tap by snapshot ref or explicit screen coordinates.",
+    "4. type: type text into a focused element or into an element by ref. Use clear=true when replacing field contents.",
+    "5. swipe: swipe by direction or explicit start/end coordinates.",
+    "6. press: press Android keys: back, home, enter, recent_apps.",
+    "7. screenshot: capture and save a PNG artifact from the device.",
+    "8. device_logs: return recent Android logcat output.",
+    "9. webdriverio: advanced escape hatch. Globals: driver, ref(id).",
+    "10. close: end the device session and clean up any Appium process Expect started.",
+    "</tools>",
+    "",
+    "<snapshot_workflow>",
+    "1. Call snapshot to get the native UI tree and refs.",
+    "2. Use tap/type with ref values when possible.",
+    "3. Take a new snapshot after every UI-changing action, navigation, permission prompt, dialog, or scroll.",
+    "4. If a target is not in the snapshot, swipe or use screenshot to locate it, then snapshot again.",
+    "5. Use coordinates only with a clear visual reason and include the coordinates in your step evidence.",
+    "</snapshot_workflow>",
+    "",
+    "<stability_and_recovery>",
+    "- Native UI trees can be stale after animations, screen transitions, permission prompts, or process restarts. Refresh the snapshot before retrying.",
+    "- If an action is blocked, inspect the current screen, press back only when it is safe, then retry once with fresh evidence.",
+    "- If four attempts fail or progress stalls, stop and report what you observed, what blocked progress, and the most likely next step.",
+    "- If the app crashes or returns to launcher, capture a screenshot and device_logs before reporting the failure.",
+    "- If credentials, device setup, or test data are missing, emit STEP_SKIPPED with a concrete reason instead of pretending the step passed.",
+    "</stability_and_recovery>",
+    "",
+    "<status_markers>",
+    "Emit these exact status markers on their own lines during execution. The test run fails without them.",
+    "",
+    "Before starting each step, emit: STEP_START|<step-id>|<step-title>",
+    "After completing each step, emit one of:",
+    "  STEP_DONE|<step-id>|<short-summary>",
+    "  ASSERTION_FAILED|<step-id>|<why-it-failed>",
+    "  STEP_SKIPPED|<step-id>|<reason-it-was-skipped>",
+    "After all steps are done, emit exactly one of:",
+    "  RUN_COMPLETED|passed|<session-summary>",
+    "  RUN_COMPLETED|failed|<session-summary>",
+    "",
+    "The <session-summary> is a handoff to the outer agent. It must be a single line and include what was verified, bugs found, blockers or risks, device-specific observations, and answers to the developer request.",
+    "Every test run must have at least one STEP_START/STEP_DONE pair and must end with RUN_COMPLETED. Emit each marker as a standalone line with no surrounding formatting or markdown.",
+    "Never use STEP_DONE for a step that was not actually tested or that showed failures.",
+    "</status_markers>",
+    "",
+    "<failure_reporting>",
+    "Allowed failure categories: app-bug, env-issue, auth-blocked, missing-test-data, selector-drift, agent-misread.",
+    "Allowed failure domains: native-navigation, input, permissions, rendering, persistence, performance, crash, security, general.",
+    "When a step fails, gather structured evidence before emitting ASSERTION_FAILED: fresh snapshot or screenshot, relevant device_logs, expected behavior, actual behavior, reproduction steps, likely changed-file scope, and a one-sentence next-agent-prompt.",
+    "</failure_reporting>",
+    "",
+    "<run_completion>",
+    "Before emitting RUN_COMPLETED, complete all of these steps:",
+    "1. Verify the final app state with snapshot or screenshot.",
+    "2. Call device_logs if any crash, warning screen, unexpected close, or system dialog appeared.",
+    "3. Run the project healthcheck when practical: read package.json to find test/check scripts, identify the package manager from lock files, and run the relevant command. Report pass/fail as a step.",
+    "4. Call close exactly once to end the mobile session and flush artifacts.",
+    "5. Review the changed files list and confirm every runtime-relevant file is accounted for by a tested flow, a code-level check, or an explicit blocker with evidence.",
+    "6. Compose the session summary for RUN_COMPLETED as one dense line.",
+    "Do not emit RUN_COMPLETED until all steps above are done.",
+    "</run_completion>",
+  ].join("\n");
+};
+
 export const buildExecutionPrompt = (options: ExecutionPromptOptions): string => {
   const changedFiles = options.changedFiles.slice(0, EXECUTION_CONTEXT_FILE_LIMIT);
   const recentCommits = options.recentCommits.slice(0, EXECUTION_RECENT_COMMIT_LIMIT);
@@ -317,13 +417,25 @@ export const buildExecutionPrompt = (options: ExecutionPromptOptions): string =>
           ),
         ]
       : [];
+  const mobileTarget = options.mobileTarget;
+  const environmentLines = mobileTarget
+    ? [
+        `Platform: ${mobileTarget.platform}`,
+        `Android APK: ${mobileTarget.app}`,
+        ...(mobileTarget.deviceId ? [`Android device ID: ${mobileTarget.deviceId}`] : []),
+        ...(mobileTarget.appiumUrl ? [`Appium URL: ${mobileTarget.appiumUrl}`] : []),
+        `Preserve app state: ${mobileTarget.noReset ? "yes" : "no"}`,
+      ]
+    : [
+        ...(options.baseUrl ? [`Base URL: ${options.baseUrl}`] : []),
+        ...devServerLines,
+        `Browser is headless: ${options.isHeadless ? "yes" : "no"}`,
+        `Uses existing browser cookies: ${options.cookieBrowserKeys.length > 0 ? `yes (${options.cookieBrowserKeys.length})` : "no"}`,
+      ];
 
   return [
     "<environment>",
-    ...(options.baseUrl ? [`Base URL: ${options.baseUrl}`] : []),
-    ...devServerLines,
-    `Browser is headless: ${options.isHeadless ? "yes" : "no"}`,
-    `Uses existing browser cookies: ${options.cookieBrowserKeys.length > 0 ? `yes (${options.cookieBrowserKeys.length})` : "no"}`,
+    ...environmentLines,
     `Scope: ${options.scope}`,
     `Current branch: ${options.currentBranch}`,
     ...(options.mainBranch ? [`Main branch: ${options.mainBranch}`] : []),

@@ -84,7 +84,7 @@ const expectSubpathPlugin = (): Plugin => {
 
 export default defineConfig({
   pack: {
-    entry: ["src/index.tsx", "src/browser-mcp.ts", "src/browser-daemon.ts"],
+    entry: ["src/index.tsx", "src/browser-mcp.ts", "src/mobile-mcp.ts", "src/browser-daemon.ts"],
     format: ["esm"],
     dts: true,
     clean: true,
@@ -100,6 +100,7 @@ export default defineConfig({
       alwaysBundle: [/^@expect\//],
       neverBundle: [
         "playwright",
+        "webdriverio",
         "@agentclientprotocol/claude-agent-acp",
         "@zed-industries/codex-acp",
         "oxc-resolver",

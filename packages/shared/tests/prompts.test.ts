@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildExecutionPrompt,
   buildExecutionSystemPrompt,
+  buildMobileExecutionSystemPrompt,
   buildWatchAssessmentPrompt,
   type ExecutionPromptOptions,
   type WatchAssessmentPromptOptions,
@@ -50,6 +51,26 @@ describe("buildExecutionPrompt", () => {
     expect(prompt).toContain("console_logs: get browser console");
     expect(prompt).toContain("network_requests: get captured requests");
     expect(prompt).toContain("close: close the browser");
+  });
+
+  it("includes mobile tool descriptions in mobile system prompt", () => {
+    const prompt = buildMobileExecutionSystemPrompt();
+    expect(prompt).toContain('tools server="mobile"');
+    expect(prompt).toContain("open_app: launch the configured APK");
+    expect(prompt).toContain("snapshot: return the parsed native Android UI tree");
+    expect(prompt).toContain("tap: tap by snapshot ref");
+    expect(prompt).toContain("device_logs: return recent Android logcat output");
+    expect(prompt).toContain("close exactly once");
+  });
+
+  it("keeps browser-only concepts out of the mobile system prompt", () => {
+    const prompt = buildMobileExecutionSystemPrompt();
+    expect(prompt).not.toContain("ARIA tree");
+    expect(prompt).not.toContain("CSS selectors");
+    expect(prompt).not.toContain("console_logs");
+    expect(prompt).not.toContain("network_requests");
+    expect(prompt).not.toContain("Web Vitals");
+    expect(prompt).not.toContain("accessibility_audit");
   });
 
   it("documents browser engine switching in open tool description", () => {
@@ -106,6 +127,27 @@ describe("buildExecutionPrompt", () => {
     expect(prompt).toContain("Base URL: http://localhost:3000");
     expect(prompt).toContain("Browser is headless: no");
     expect(prompt).toContain("Uses existing browser cookies: no");
+  });
+
+  it("includes native mobile environment context without browser assumptions", () => {
+    const prompt = buildExecutionPrompt(
+      makeDefaultOptions({
+        baseUrl: undefined,
+        mobileTarget: {
+          platform: "android",
+          app: "./app-debug.apk",
+          deviceId: "emulator-5554",
+          appiumUrl: "http://127.0.0.1:4723/",
+          noReset: true,
+        },
+      }),
+    );
+    expect(prompt).toContain("Platform: android");
+    expect(prompt).toContain("Android APK: ./app-debug.apk");
+    expect(prompt).toContain("Android device ID: emulator-5554");
+    expect(prompt).toContain("Appium URL: http://127.0.0.1:4723/");
+    expect(prompt).not.toContain("Browser is headless");
+    expect(prompt).not.toContain("Uses existing browser cookies");
   });
 
   it("includes branch context", () => {

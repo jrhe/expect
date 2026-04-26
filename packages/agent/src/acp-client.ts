@@ -31,6 +31,7 @@ import {
 import { hasStringMessage } from "@expect/shared/utils";
 import { detectLaunchedFrom } from "@expect/shared/launched-from";
 import { buildSessionMeta } from "./build-session-meta";
+import type { McpServerKind } from "./types";
 
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -665,20 +666,26 @@ export class AcpClient extends ServiceMap.Service<AcpClient>()("@expect/AcpClien
 
     const connection = new acp.ClientSideConnection((_agent) => client, ndJsonStream);
 
-    const browserMcpBinPath = (() => {
-      const colocated = fileURLToPath(new URL("./browser-mcp.js", import.meta.url));
+    const resolveMcpBinPath = (filename: string): string => {
+      const colocated = fileURLToPath(new URL(`./${filename}`, import.meta.url));
       if (fs.existsSync(colocated)) return colocated;
-      return fileURLToPath(new URL("../../../apps/cli/dist/browser-mcp.js", import.meta.url));
-    })();
+      return fileURLToPath(new URL(`../../../apps/cli/dist/${filename}`, import.meta.url));
+    };
+
+    const mcpBinPaths: Record<McpServerKind, string> = {
+      browser: resolveMcpBinPath("browser-mcp.js"),
+      mobile: resolveMcpBinPath("mobile-mcp.js"),
+    };
 
     const buildMcpServers = (
       env: ReadonlyArray<{ name: string; value: string }>,
+      serverKind: McpServerKind = "browser",
     ): acp.McpServer[] => [
       {
         command: process.execPath,
-        args: [browserMcpBinPath],
+        args: [mcpBinPaths[serverKind]],
         env: [...env],
-        name: "browser",
+        name: serverKind,
       },
     ];
 
@@ -706,9 +713,10 @@ export class AcpClient extends ServiceMap.Service<AcpClient>()("@expect/AcpClien
       cwd: string,
       mcpEnv: ReadonlyArray<{ name: string; value: string }> = [],
       systemPrompt: Option.Option<string> = Option.none(),
+      mcpServerKind: McpServerKind = "browser",
     ) {
       yield* Effect.annotateCurrentSpan({ cwd, launchedFrom });
-      const mcpServers = buildMcpServers(mcpEnv);
+      const mcpServers = buildMcpServers(mcpEnv, mcpServerKind);
       const sessionMeta = buildSessionMeta({
         provider: adapter.provider,
         systemPrompt: Option.getOrUndefined(systemPrompt),
@@ -805,6 +813,7 @@ export class AcpClient extends ServiceMap.Service<AcpClient>()("@expect/AcpClien
       cwd,
       mcpEnv = [],
       systemPrompt = Option.none(),
+      mcpServerKind = "browser",
       modelPreference,
     }: {
       sessionId: Option.Option<SessionId>;
@@ -812,11 +821,12 @@ export class AcpClient extends ServiceMap.Service<AcpClient>()("@expect/AcpClien
       cwd: string;
       mcpEnv?: ReadonlyArray<{ name: string; value: string }>;
       systemPrompt?: Option.Option<string>;
+      mcpServerKind?: McpServerKind;
       modelPreference?: { configId: string; value: string };
     }) {
       const sessionId = Option.isSome(sessionIdOption)
         ? sessionIdOption.value
-        : yield* createSession(cwd, mcpEnv, systemPrompt);
+        : yield* createSession(cwd, mcpEnv, systemPrompt, mcpServerKind);
 
       yield* Effect.logDebug("ACP stream starting", { sessionId });
 

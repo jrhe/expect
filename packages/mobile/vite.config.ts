@@ -1,0 +1,22 @@
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  pack: {
+    entry: [
+      "src/index.ts",
+      "src/android.ts",
+      "src/constants.ts",
+      "src/mcp/index.ts",
+      "src/mcp/start.ts",
+    ],
+    format: ["esm"],
+    dts: true,
+    sourcemap: true,
+    deps: {
+      neverBundle: ["webdriverio"],
+    },
+  },
+  test: {
+    include: ["tests/**/*.test.ts"],
+  },
+});

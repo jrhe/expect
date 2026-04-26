@@ -1,6 +1,12 @@
 import { Config, Effect, Option, Schema, Stream } from "effect";
 import { type ChangesFor, type PlanId, CiResultOutput, CiStepResult } from "@expect/shared/models";
-import { Executor, ExecutedTestPlan, Reporter, Github } from "@expect/supervisor";
+import {
+  Executor,
+  ExecutedTestPlan,
+  Reporter,
+  Github,
+  type ExecuteOptions,
+} from "@expect/supervisor";
 import { Analytics } from "@expect/shared/observability";
 import { detectParentAgent } from "@expect/shared/launched-from";
 import type { AgentBackend } from "@expect/agent";
@@ -28,6 +34,7 @@ interface HeadlessRunOptions {
   timeoutMs: Option.Option<number>;
   output: "text" | "json";
   baseUrl?: string;
+  mobileTarget?: ExecuteOptions["mobileTarget"];
 }
 
 export const runHeadless = (options: HeadlessRunOptions) =>
@@ -127,6 +134,7 @@ export const runHeadless = (options: HeadlessRunOptions) =>
               isHeadless: !options.headed,
               cookieBrowserKeys: [],
               baseUrl: options.baseUrl,
+              mobileTarget: options.mobileTarget,
             })
             .pipe(
               Stream.tap((executed) => Effect.sync(() => printNewEvents(executed))),

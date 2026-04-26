@@ -123,6 +123,7 @@ export const App = ({ agent }: { agent: AgentBackend }) => {
             cookieBrowserKeys={screen.cookieBrowserKeys}
             baseUrls={screen.baseUrls}
             devServerHints={screen.devServerHints}
+            mobileTarget={screen.mobileTarget}
           />
         );
       case "Results":

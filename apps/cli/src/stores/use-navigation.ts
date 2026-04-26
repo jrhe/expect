@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import * as Data from "effect/Data";
 import type { ChangesFor, SavedFlow, TestReport } from "@expect/shared/models";
-import type { DevServerHint } from "@expect/shared/prompts";
+import type { DevServerHint, MobileExecutionTarget } from "@expect/shared/prompts";
 import { containsUrl } from "../utils/detect-url";
 
 export type { DevServerHint } from "@expect/shared/prompts";
@@ -23,6 +23,7 @@ export type Screen = Data.TaggedEnum<{
     cookieBrowserKeys?: readonly string[];
     baseUrls?: readonly string[];
     devServerHints?: readonly DevServerHint[];
+    mobileTarget?: MobileExecutionTarget;
   };
   Results: { report: TestReport; videoUrl?: string };
   SavedFlowPicker: {};
@@ -42,7 +43,9 @@ export const screenForTestingOrPortPicker = (props: {
   savedFlow?: SavedFlow;
   cookieBrowserKeys?: readonly string[];
   baseUrls?: readonly string[];
+  mobileTarget?: MobileExecutionTarget;
 }): Screen => {
+  if (props.mobileTarget) return Screen.Testing(props);
   if (props.baseUrls && props.baseUrls.length > 0) return Screen.Testing(props);
   if (containsUrl(props.instruction)) return Screen.Testing(props);
   return Screen.PortPicker(props);
