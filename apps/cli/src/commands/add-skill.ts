@@ -150,7 +150,14 @@ const getExistingPathStats = (targetPath: string): fs.Stats | undefined => {
   }
 };
 
-const haveMatchingContents = (sourcePath: string, targetPath: string): boolean => {
+const mapSourceEntryToTarget = (entry: string, isTopLevel: boolean): string =>
+  isTopLevel && entry === GITHUB_SKILL_FILENAME ? AGENT_SKILL_FILENAME : entry;
+
+const haveMatchingContents = (
+  sourcePath: string,
+  targetPath: string,
+  isTopLevel = true,
+): boolean => {
   const sourcePathStats = getExistingPathStats(sourcePath);
   const targetPathStats = getExistingPathStats(targetPath);
 
@@ -158,17 +165,22 @@ const haveMatchingContents = (sourcePath: string, targetPath: string): boolean =
   if (sourcePathStats.isSymbolicLink() || targetPathStats.isSymbolicLink()) return false;
 
   if (sourcePathStats.isDirectory() && targetPathStats.isDirectory()) {
-    const sourceEntries = fs.readdirSync(sourcePath).sort();
-    const targetEntries = fs.readdirSync(targetPath).sort();
+    const sourceEntries = fs.readdirSync(sourcePath);
+    const mappedSourceEntries = sourceEntries.map((entry) => ({
+      sourceName: entry,
+      targetName: mapSourceEntryToTarget(entry, isTopLevel),
+    }));
+    const targetEntries = new Set(fs.readdirSync(targetPath));
 
-    if (sourceEntries.length !== targetEntries.length) return false;
+    if (mappedSourceEntries.length !== targetEntries.size) return false;
 
-    for (let index = 0; index < sourceEntries.length; index++) {
-      if (sourceEntries[index] !== targetEntries[index]) return false;
+    for (const { sourceName, targetName } of mappedSourceEntries) {
+      if (!targetEntries.has(targetName)) return false;
       if (
         !haveMatchingContents(
-          path.join(sourcePath, sourceEntries[index]),
-          path.join(targetPath, targetEntries[index]),
+          path.join(sourcePath, sourceName),
+          path.join(targetPath, targetName),
+          false,
         )
       ) {
         return false;
@@ -188,10 +200,14 @@ const haveMatchingContents = (sourcePath: string, targetPath: string): boolean =
 const isRecoverableSkillDirectory = (targetPath: string): boolean =>
   fs.readdirSync(targetPath).every((entry) => RECOVERABLE_SKILL_DIR_ENTRIES.has(entry));
 
+const GITHUB_SKILL_FILENAME = "README.md";
+const AGENT_SKILL_FILENAME = "SKILL.md";
+
 const copySkillDirectoryContents = (sourceDir: string, targetDir: string) => {
   fs.mkdirSync(targetDir, { recursive: true });
   for (const entry of fs.readdirSync(sourceDir)) {
-    fs.cpSync(path.join(sourceDir, entry), path.join(targetDir, entry), { recursive: true });
+    const targetEntry = entry === GITHUB_SKILL_FILENAME ? AGENT_SKILL_FILENAME : entry;
+    fs.cpSync(path.join(sourceDir, entry), path.join(targetDir, targetEntry), { recursive: true });
   }
 };
 

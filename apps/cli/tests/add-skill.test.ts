@@ -203,6 +203,35 @@ describe("skill copy installation", () => {
     expect(ensureAgentSkillCopy(projectRoot, "opencode")).toBe("already-copied");
   });
 
+  it("renames README.md from the GitHub source to SKILL.md when copying", () => {
+    const sharedSkillDir = path.join(projectRoot, ".agents", "skills", "expect");
+    const claudeSkillsDir = path.join(projectRoot, ".claude", "skills");
+    const installedSkillDir = path.join(claudeSkillsDir, "expect");
+
+    fs.mkdirSync(sharedSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedSkillDir, "README.md"), "---\nname: expect\n---\n");
+
+    expect(ensureAgentSkillCopy(projectRoot, "claude")).toBe("copied");
+    expect(fs.existsSync(path.join(installedSkillDir, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(installedSkillDir, "README.md"))).toBe(false);
+    expect(fs.readFileSync(path.join(installedSkillDir, "SKILL.md"), "utf8")).toBe(
+      "---\nname: expect\n---\n",
+    );
+  });
+
+  it("treats an installed SKILL.md as already-copied when the source has README.md", () => {
+    const sharedSkillDir = path.join(projectRoot, ".agents", "skills", "expect");
+    const claudeSkillsDir = path.join(projectRoot, ".claude", "skills");
+    const installedSkillDir = path.join(claudeSkillsDir, "expect");
+
+    fs.mkdirSync(sharedSkillDir, { recursive: true });
+    fs.mkdirSync(installedSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedSkillDir, "README.md"), "---\nname: expect\n---\n");
+    fs.writeFileSync(path.join(installedSkillDir, "SKILL.md"), "---\nname: expect\n---\n");
+
+    expect(ensureAgentSkillCopy(projectRoot, "claude")).toBe("already-copied");
+  });
+
   it("replaces symlinks with fresh copied skill directories", () => {
     const sharedSkillDir = path.join(projectRoot, ".agents", "skills", "expect");
     const cursorSkillsDir = path.join(projectRoot, ".cursor", "skills");
